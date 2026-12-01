@@ -29,8 +29,8 @@ import { AuthModule } from './auth/auth.module';
         useUnifiedTopology: true,
         // Connections per process. Total on MongoDB = POOL_SIZE x workers x pods.
         // Unset keeps the driver defaults (max 100, min 0).
-        maxPoolSize: parseInt(process.env.POOL_SIZE, 10) || 100,
-        minPoolSize: parseInt(process.env.MIN_POOL_SIZE, 10) || 0,
+        maxPoolSize: Number.parseInt(process.env.POOL_SIZE, 10) || 100,
+        minPoolSize: Number.parseInt(process.env.MIN_POOL_SIZE, 10) || 0,
       }),
     }),
 

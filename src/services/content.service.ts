@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, PipelineStage } from 'mongoose';
 import { content, contentDocument } from '../schemas/content.schema';
 import { multilingual, multilingualDocument } from '../schemas/multilingual.schema';
 import { HttpService } from '@nestjs/axios';
@@ -14,6 +14,42 @@ export class contentService {
     @InjectModel(multilingual.name) private multilingual: Model<multilingualDocument>,
     private readonly httpService: HttpService,
   ) { }
+
+  /**
+   * Pipeline for the random content picks in search(): documents matching
+   * `query`, `size` of them at random, each contentSourceData entry given a
+   * computed syllableCountArray (from syllableCountMap).
+   *
+   * syllableCountArray is never stored, so a query that doesn't filter on it
+   * matches the same documents before or after the field is added. Such
+   * queries now match and sample first and compute the field only for the
+   * sampled documents, instead of computing it for every document in the
+   * collection on every call (the last fallback step scanned all sentences
+   * of a language this way). Queries that filter on it keep the old order.
+   * Same candidates, same output shape either way.
+   */
+  private samplePipeline(query: any, size: number): PipelineStage[] {
+    const addSyllableCountArray: PipelineStage = {
+      $addFields: {
+        contentSourceData: {
+          $map: {
+            input: '$contentSourceData',
+            as: 'elem',
+            in: {
+              $mergeObjects: [
+                '$$elem',
+                { syllableCountArray: { $objectToArray: '$$elem.syllableCountMap' } },
+              ],
+            },
+          },
+        },
+      },
+    };
+    if (!JSON.stringify(query).includes('syllableCountArray')) {
+      return [{ $match: query }, { $sample: { size } }, addSyllableCountArray];
+    }
+    return [addSyllableCountArray, { $match: query }, { $sample: { size } }];
+  }
 
   async create(content: content): Promise<content> {
     const newcontent = new this.content(content);
@@ -487,32 +523,7 @@ export class contentService {
       let contentDataSet = new Set();
 
       await this.content
-        .aggregate([
-          {
-            $addFields: {
-              contentSourceData: {
-                $map: {
-                  input: '$contentSourceData',
-                  as: 'elem',
-                  in: {
-                    $mergeObjects: [
-                      '$$elem',
-                      {
-                        syllableCountArray: {
-                          $objectToArray: '$$elem.syllableCountMap',
-                        },
-                      },
-                    ],
-                  },
-                },
-              },
-            },
-          },
-          {
-            $match: query,
-          },
-          { $sample: { size: batchLimitForStartWith } },
-        ])
+        .aggregate(this.samplePipeline(query, batchLimitForStartWith))
         .exec()
         .then((doc) => {
           for (const docEle of doc) {
@@ -536,32 +547,7 @@ export class contentService {
 
       if (batchLimitForEndWith > 0) {
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: batchLimitForEndWith } },
-          ])
+          .aggregate(this.samplePipeline(query, batchLimitForEndWith))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -599,32 +585,7 @@ export class contentService {
         }
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -653,32 +614,7 @@ export class contentService {
         }
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -701,32 +637,7 @@ export class contentService {
         delete query.contentSourceData.$elemMatch['$or'];
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -769,32 +680,7 @@ export class contentService {
         }
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -814,32 +700,7 @@ export class contentService {
         delete query.contentSourceData.$elemMatch['text'];
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -866,32 +727,7 @@ export class contentService {
         randomContentQuery.contentSourceData.$elemMatch['language'] = language;
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: randomContentQuery,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(randomContentQuery, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -974,32 +810,7 @@ export class contentService {
 
           if (contentType !== 'char') {
             await this.content
-              .aggregate([
-                {
-                  $addFields: {
-                    contentSourceData: {
-                      $map: {
-                        input: '$contentSourceData',
-                        as: 'elem',
-                        in: {
-                          $mergeObjects: [
-                            '$$elem',
-                            {
-                              syllableCountArray: {
-                                $objectToArray: '$$elem.syllableCountMap',
-                              },
-                            },
-                          ],
-                        },
-                      },
-                    },
-                  },
-                },
-                {
-                  $match: query,
-                },
-                { $sample: { size: fetchlimit } },
-              ])
+              .aggregate(this.samplePipeline(query, fetchlimit))
               .exec()
               .then((doc) => {
                 for (const docEle of doc) {
@@ -1039,32 +850,7 @@ export class contentService {
               'gu',
             );
             await this.content
-              .aggregate([
-                {
-                  $addFields: {
-                    contentSourceData: {
-                      $map: {
-                        input: '$contentSourceData',
-                        as: 'elem',
-                        in: {
-                          $mergeObjects: [
-                            '$$elem',
-                            {
-                              syllableCountArray: {
-                                $objectToArray: '$$elem.syllableCountMap',
-                              },
-                            },
-                          ],
-                        },
-                      },
-                    },
-                  },
-                },
-                {
-                  $match: query,
-                },
-                { $sample: { size: 2 } },
-              ])
+              .aggregate(this.samplePipeline(query, 2))
               .exec()
               .then((doc) => {
                 for (const docEle of doc) {
@@ -1158,32 +944,7 @@ export class contentService {
       let contentDataSet = new Set();
 
       await this.content
-        .aggregate([
-          {
-            $addFields: {
-              contentSourceData: {
-                $map: {
-                  input: '$contentSourceData',
-                  as: 'elem',
-                  in: {
-                    $mergeObjects: [
-                      '$$elem',
-                      {
-                        syllableCountArray: {
-                          $objectToArray: '$$elem.syllableCountMap',
-                        },
-                      },
-                    ],
-                  },
-                },
-              },
-            },
-          },
-          {
-            $match: query,
-          },
-          { $sample: { size: limit } },
-        ])
+        .aggregate(this.samplePipeline(query, limit))
         .exec()
         .then((doc) => {
           for (const docEle of doc) {
@@ -1201,32 +962,7 @@ export class contentService {
       if (contentData.length < limit) {
         tokenArr.concat(nextTokenArr);
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -1271,32 +1007,7 @@ export class contentService {
 
         // Fetch content with all constraints
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -1316,32 +1027,7 @@ export class contentService {
         delete query.contentSourceData.$elemMatch['phonemes'];
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -1373,32 +1059,7 @@ export class contentService {
           en_config.language_code;
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: randomContentQuery,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(randomContentQuery, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -1419,32 +1080,7 @@ export class contentService {
         }
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: query,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(query, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -1472,32 +1108,7 @@ export class contentService {
           en_config.language_code;
 
         await this.content
-          .aggregate([
-            {
-              $addFields: {
-                contentSourceData: {
-                  $map: {
-                    input: '$contentSourceData',
-                    as: 'elem',
-                    in: {
-                      $mergeObjects: [
-                        '$$elem',
-                        {
-                          syllableCountArray: {
-                            $objectToArray: '$$elem.syllableCountMap',
-                          },
-                        },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            {
-              $match: randomContentQuery,
-            },
-            { $sample: { size: limit - contentData.length } },
-          ])
+          .aggregate(this.samplePipeline(randomContentQuery, limit - contentData.length))
           .exec()
           .then((doc) => {
             for (const docEle of doc) {
@@ -1718,32 +1329,7 @@ export class contentService {
       }
 
       await this.content
-        .aggregate([
-          {
-            $addFields: {
-              contentSourceData: {
-                $map: {
-                  input: '$contentSourceData',
-                  as: 'elem',
-                  in: {
-                    $mergeObjects: [
-                      '$$elem',
-                      {
-                        syllableCountArray: {
-                          $objectToArray: '$$elem.syllableCountMap',
-                        },
-                      },
-                    ],
-                  },
-                },
-              },
-            },
-          },
-          {
-            $match: query,
-          },
-          { $sample: { size: limit } },
-        ])
+        .aggregate(this.samplePipeline(query, limit))
         .exec()
         .then((doc) => {
           for (let docEle of doc) {
@@ -1865,32 +1451,7 @@ export class contentService {
       }
 
       await this.content
-        .aggregate([
-          {
-            $addFields: {
-              contentSourceData: {
-                $map: {
-                  input: '$contentSourceData',
-                  as: 'elem',
-                  in: {
-                    $mergeObjects: [
-                      '$$elem',
-                      {
-                        syllableCountArray: {
-                          $objectToArray: '$$elem.syllableCountMap',
-                        },
-                      },
-                    ],
-                  },
-                },
-              },
-            },
-          },
-          {
-            $match: query,
-          },
-          { $sample: { size: limit } },
-        ])
+        .aggregate(this.samplePipeline(query, limit))
         .exec()
         .then((doc) => {
           for (let docEle of doc) {

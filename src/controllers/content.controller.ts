@@ -15,6 +15,7 @@ import {
 import { contentService } from '../services/content.service';
 import { CollectionService } from '../services/collection.service';
 import { FastifyReply } from 'fastify';
+import { Types } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
 import { catchError, lastValueFrom, map, timeout } from 'rxjs';
 import * as splitGraphemes from 'split-graphemes';
@@ -44,6 +45,13 @@ import {
   pickUpdatableFields,
 } from 'src/common/updateFields';
 import type { content as ContentDoc } from 'src/schemas/content.schema';
+
+// mongoose 8+ (bson 6+) throws a CastError (500) for ids it cannot cast, e.g. 12-character strings
+function assertValidObjectId(id: string): void {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new ResourceNotFoundException('data is not available for this _id');
+  }
+}
 
 @ApiTags('content')
 @ApiBearerAuth('access-token')
@@ -1491,6 +1499,7 @@ export class contentController {
       if (!Array.isArray(content?.contentSourceData)) {
         throw new ValidationException('contentSourceData must be an array.');
       }
+      assertValidObjectId(id);
       const lcSupportedLanguages = ['ta', 'ka', 'hi', 'te', 'kn', 'ne'];
 
       const updatedcontentSourceData = await Promise.all(
@@ -1641,6 +1650,7 @@ export class contentController {
     if (!id) {
       throw new ValidationException('id is required.');
     }
+    assertValidObjectId(id);
     const deleted = await this.contentService.delete(id);
     if (!deleted) {
       throw new ResourceNotFoundException('data is not available for this _id');

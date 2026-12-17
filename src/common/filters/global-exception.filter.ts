@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'crypto';
-import { STATUS_CODES } from 'http';
+import { STATUS_CODES } from 'node:http';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {

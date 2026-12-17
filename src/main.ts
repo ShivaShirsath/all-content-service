@@ -138,7 +138,7 @@ Authorization: Bearer <your-jwt-token>
   app
     .getHttpAdapter()
     .getInstance()
-    .addHook('onRequest', async (request) => {
+    .addHook('onRequest', (request, _reply, done) => {
       const { headers } = request;
       if (
         request.method === 'DELETE' &&
@@ -147,6 +147,7 @@ Authorization: Bearer <your-jwt-token>
       ) {
         delete headers['content-type'];
       }
+      done();
     });
 
   await app.listen(3008, '0.0.0.0');

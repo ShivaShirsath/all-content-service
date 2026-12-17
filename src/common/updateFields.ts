@@ -36,9 +36,10 @@ export function pickUpdatableFields(
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return update;
   }
-  for (const key of allowed) {
-    if (Object.prototype.hasOwnProperty.call(body, key)) {
-      update[key] = (body as Record<string, unknown>)[key];
+  // Only the body's own keys are read, and only those on the allowed list are copied
+  for (const [key, value] of Object.entries(body)) {
+    if (allowed.includes(key)) {
+      update[key] = value;
     }
   }
   return update;

@@ -41,6 +41,13 @@ import {
   ValidationException,
 } from 'src/common/exceptions/api.exceptions';
 
+// mongoose 8+ (bson 6+) throws a CastError (500) for ids it cannot cast, e.g. 12-character strings
+function assertValidObjectId(id: string): void {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new ResourceNotFoundException('data is not available for this _id');
+  }
+}
+
 @ApiTags('content')
 @ApiBearerAuth('access-token')
 @Controller('content')
@@ -1487,10 +1494,7 @@ export class contentController {
       if (!Array.isArray(content?.contentSourceData)) {
         throw new ValidationException('contentSourceData must be an array.');
       }
-      // mongoose 8 / bson 6 throws a CastError (500) for ids it cannot cast, e.g. 12-character strings
-      if (!Types.ObjectId.isValid(id)) {
-        throw new ResourceNotFoundException('data is not available for this _id');
-      }
+      assertValidObjectId(id);
       const lcSupportedLanguages = ['ta', 'ka', 'hi', 'te', 'kn', 'ne'];
 
       const updatedcontentSourceData = await Promise.all(
@@ -1636,10 +1640,7 @@ export class contentController {
     if (!id) {
       throw new ValidationException('id is required.');
     }
-    // mongoose 8 / bson 6 throws a CastError (500) for ids it cannot cast, e.g. 12-character strings
-    if (!Types.ObjectId.isValid(id)) {
-      throw new ResourceNotFoundException('data is not available for this _id');
-    }
+    assertValidObjectId(id);
     const deleted = await this.contentService.delete(id);
     if (!deleted) {
       throw new ResourceNotFoundException('data is not available for this _id');

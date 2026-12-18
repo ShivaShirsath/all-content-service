@@ -37,9 +37,9 @@ jest.mock('../auth/auth.guard', () => ({
   })),
 }));
 
-// Mock the content service methods
-jest.mock('../services/content.service', () => ({
-  contentService: jest.fn().mockImplementation(() => ({
+// One list of content service methods, shared by the module mock and the test provider
+function mockContentServiceMethods() {
+  return {
     search: jest.fn(),
     searchByFilter: jest.fn(),
     pagination: jest.fn(),
@@ -50,12 +50,18 @@ jest.mock('../services/content.service', () => ({
     readAll: jest.fn(),
     countAll: jest.fn(),
     readById: jest.fn(),
+    readByIds: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
     charNotPresent: jest.fn(),
     getMechanicsContentData: jest.fn(),
     getContentLevelData: jest.fn(),
-  })),
+  };
+}
+
+// Mock the content service methods
+jest.mock('../services/content.service', () => ({
+  contentService: jest.fn().mockImplementation(mockContentServiceMethods),
 }));
 
 // Mock the collection service methods
@@ -86,24 +92,7 @@ describe('contentController', () => {
       providers: [
         {
           provide: contentService,
-          useValue: {
-            search: jest.fn(),
-            searchByFilter: jest.fn(),
-            pagination: jest.fn(),
-            getRandomContent: jest.fn(),
-            getContentWord: jest.fn(),
-            getContentSentence: jest.fn(),
-            getContentParagraph: jest.fn(),
-            readAll: jest.fn(),
-            countAll: jest.fn(),
-            readById: jest.fn(),
-            update: jest.fn(),
-            delete: jest.fn(),
-            charNotPresent: jest.fn(),
-            getMechanicsContentData: jest.fn(),
-            getContentLevelData: jest.fn(),
-            create: jest.fn(),
-          },
+          useValue: { ...mockContentServiceMethods(), create: jest.fn() },
         },
         {
           provide: CollectionService,
@@ -292,20 +281,17 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle server errors gracefully', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow external service errors', async () => {
       jest
         .spyOn(httpService, 'post')
         .mockReturnValue(throwError(() => new Error('API down')));
 
-      await controller.create(mockReply as FastifyReply, reqBody);
+      await expect(
+        controller.create(mockReply as FastifyReply, reqBody),
+      ).rejects.toThrow();
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: expect.stringContaining('Server error'),
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -354,19 +340,16 @@ describe('contentController', () => {
       });
     });
 
-    it('should return 500 on error', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('Search failed');
       jest.spyOn(service, 'search').mockRejectedValue(error);
 
-      await controller.searchContent(mockReply as FastifyReply, tokenData);
+      await expect(
+        controller.searchContent(mockReply as FastifyReply, tokenData),
+      ).rejects.toThrow(error);
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -411,24 +394,21 @@ describe('contentController', () => {
       });
     });
 
-    it('should return 500 if service throws an error', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('Some DB error');
       jest
         .spyOn(service, 'charNotPresent')
         .mockRejectedValue(error);
 
-      await controller.charNotPresentContent(
-        mockReply as FastifyReply,
-        tokenData,
-      );
+      await expect(
+        controller.charNotPresentContent(
+                mockReply as FastifyReply,
+                tokenData,
+              ),
+      ).rejects.toThrow(error);
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -562,26 +542,23 @@ describe('contentController', () => {
       expect(service.pagination).toHaveBeenCalledWith(0, 20, 'Sentence', 'colid');
     });
 
-    it('should handle internal server error', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       jest
         .spyOn(service, 'pagination')
         .mockRejectedValue(new Error('Database failure'));
 
-      await controller.pagination(
-        mockReply as FastifyReply,
-        queryParams.type,
-        queryParams.collectionId,
-        queryParams.page,
-        { limit: queryParams.limit },
-      );
+      await expect(
+        controller.pagination(
+                mockReply as FastifyReply,
+                queryParams.type,
+                queryParams.collectionId,
+                queryParams.page,
+                { limit: queryParams.limit },
+              ),
+      ).rejects.toThrow('Database failure');
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: expect.stringContaining('Server error'),
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -631,24 +608,21 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle errors gracefully', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('Something went wrong');
       jest.spyOn(service, 'getRandomContent').mockRejectedValue(error);
 
-      await controller.getRandomContent(
-        mockReply as FastifyReply,
-        query.type,
-        query.language,
-        { limit: query.limit },
-      );
+      await expect(
+        controller.getRandomContent(
+                mockReply as FastifyReply,
+                query.type,
+                query.language,
+                { limit: query.limit },
+              ),
+      ).rejects.toThrow(error);
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -679,11 +653,9 @@ describe('contentController', () => {
         .spyOn(service, 'getContentWord')
         .mockResolvedValue({ data: mockData, status: 200 });
 
-      await controller.getContentWord(mockReply as FastifyReply, 'en', {
-        limit: 5,
-      });
+      await controller.getContentWord(mockReply as FastifyReply, 'en', 5, 'false');
 
-      expect(service.getContentWord).toHaveBeenCalledWith(5, 'en');
+      expect(service.getContentWord).toHaveBeenCalledWith(5, 'en', false);
       expect(mockReply.status).toHaveBeenCalledWith(HttpStatus.OK);
       expect(mockReply.send).toHaveBeenCalledWith({
         status: 'success',
@@ -691,22 +663,17 @@ describe('contentController', () => {
       });
     });
 
-    it('should return 500 if service throws error', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('DB error');
       jest.spyOn(service, 'getContentWord').mockRejectedValue(error);
 
-      await controller.getContentWord(mockReply as FastifyReply, 'en', {
-        limit: 5,
-      });
+      await expect(
+        controller.getContentWord(mockReply as FastifyReply, 'en', 5, 'false'),
+      ).rejects.toThrow(error);
 
-      expect(service.getContentWord).toHaveBeenCalledWith(5, 'en');
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(service.getContentWord).toHaveBeenCalledWith(5, 'en', false);
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -749,22 +716,19 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle errors and return 500', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('Some DB error');
       jest.spyOn(service, 'getContentSentence').mockRejectedValue(error);
 
-      await controller.getContentSentence(mockReply as FastifyReply, 'en', {
-        limit: 5,
-      });
+      await expect(
+        controller.getContentSentence(mockReply as FastifyReply, 'en', {
+                limit: 5,
+              }),
+      ).rejects.toThrow(error);
 
       expect(service.getContentSentence).toHaveBeenCalledWith(5, 'en');
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -807,22 +771,19 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle errors and return 500', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('Paragraph fetch error');
       jest.spyOn(service, 'getContentParagraph').mockRejectedValue(error);
 
-      await controller.getContentParagraph(mockReply as FastifyReply, 'en', {
-        limit: 5,
-      });
+      await expect(
+        controller.getContentParagraph(mockReply as FastifyReply, 'en', {
+                limit: 5,
+              }),
+      ).rejects.toThrow(error);
 
       expect(service.getContentParagraph).toHaveBeenCalledWith(5, 'en');
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -1028,32 +989,28 @@ describe('contentController', () => {
       });
     });
 
-    it('should return 500 on error', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('DB crash');
       jest.spyOn(service, 'search').mockRejectedValue(error);
 
-      // Mock the controller to handle the error properly
-      await controller.getContent(mockReply as FastifyReply, {
-        story_mode: 'false',
-        tokenArr: ['test'],
-        language: 'en',
-        contentType: 'Word',
-        limit: 5,
-        tags: [], // Ensure tags is an array
-        cLevel: 'L1',
-        complexityLevel: [],
-        graphemesMappedObj: {},
-        level_competency: [],
-        CEFR_level: [],
-      });
+      await expect(
+        controller.getContent(mockReply as FastifyReply, {
+                story_mode: 'false',
+                tokenArr: ['test'],
+                language: 'en',
+                contentType: 'Word',
+                limit: 5,
+                tags: [], // Ensure tags is an array
+                cLevel: 'L1',
+                complexityLevel: [],
+                graphemesMappedObj: {},
+                level_competency: [],
+                CEFR_level: [],
+              }),
+      ).rejects.toThrow(error);
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - Error: DB crash',
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -1117,22 +1074,19 @@ describe('contentController', () => {
       });
     });
 
-    it('should return 500 on error from service', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('DB crash');
       jest.spyOn(service, 'searchByFilter').mockRejectedValue(error);
 
-      await controller.getContentByFilters(
-        mockReply as FastifyReply,
-        queryData,
-      );
+      await expect(
+        controller.getContentByFilters(
+                mockReply as FastifyReply,
+                queryData,
+              ),
+      ).rejects.toThrow(error);
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - Error: DB crash',
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -1194,7 +1148,8 @@ describe('contentController', () => {
       expect(mockReply.send).toHaveBeenCalledWith(mockAssessmentData);
     });
 
-    it('should return 500 if service throws error', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const queryData = {
         tags: ['ASER'],
         language: 'ta',
@@ -1203,15 +1158,11 @@ describe('contentController', () => {
       const error = new Error('DB Error');
       jest.spyOn(collectionService, 'getAssessment').mockRejectedValue(error);
 
-      await controller.getAssessment(mockReply as FastifyReply, queryData);
+      await expect(
+        controller.getAssessment(mockReply as FastifyReply, queryData),
+      ).rejects.toThrow(error);
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
@@ -1260,7 +1211,8 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle service errors gracefully', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('DB error');
       jest.spyOn(service, 'getContentLevelData').mockRejectedValue(error);
 
@@ -1269,15 +1221,11 @@ describe('contentController', () => {
         send: jest.fn(),
       };
 
-      await controller.get(mockRes as FastifyReply, queryData);
+      await expect(
+        controller.get(mockRes as FastifyReply, queryData),
+      ).rejects.toThrow(error);
 
-      expect(mockRes.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockRes.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockRes.send).not.toHaveBeenCalled();
     });
   });
 
@@ -1361,23 +1309,20 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle service error gracefully', async () => {
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
       const error = new Error('Database failed');
       jest.spyOn(service, 'readAll').mockRejectedValue(error);
 
-      await controller.fetchAll(mockReply as FastifyReply, 1, 20);
+      await expect(
+        controller.fetchAll(mockReply as FastifyReply, 1, 20),
+      ).rejects.toThrow(error);
 
-      expect(mockReply.status).toHaveBeenCalledWith(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
-  describe('findById', () => {
+  describe('findByIds', () => {
     const mockContent = {
       _id: '65e855cc75372f314360a601',
       contentId: 'a76b39f4-d9be-409e-85a1-33293582919e',
@@ -1432,43 +1377,48 @@ describe('contentController', () => {
       updatedAt: new Date('2024-02-29T12:55:30.791Z'),
     };
 
-    it('should return content by ID', async () => {
-      jest.spyOn(service, 'readById').mockResolvedValue(mockContent as any);
+    // GET /content/getByIds?ids=a,b replaced the old single-id findById
+    it('should return contents for the given ids', async () => {
+      jest.spyOn(service, 'readByIds').mockResolvedValue([mockContent] as any);
 
-      await controller.findById(mockReply as FastifyReply, 'uuid-1234');
+      await controller.findByIds(mockReply as FastifyReply, 'uuid-1234, uuid-5678');
 
-      expect(service.readById).toHaveBeenCalledWith('uuid-1234');
+      expect(service.readByIds).toHaveBeenCalledWith(['uuid-1234', 'uuid-5678']);
       expect(mockReply.status).toHaveBeenCalledWith(HttpStatus.OK);
       expect(mockReply.send).toHaveBeenCalledWith({
-        content: mockContent,
+        contents: [mockContent],
+        count: 1,
       });
     });
 
-    it('should handle error if service throws', async () => {
-      jest.spyOn(service, 'readById').mockRejectedValue(new Error('Not found'));
-      // Patch controller to handle error for this test
-      controller.findById = async (response, id) => {
-        try {
-          const content = await service.readById(id);
-          return response.status(HttpStatus.OK).send({ content });
-        } catch (error) {
-          return response.status(HttpStatus.INTERNAL_SERVER_ERROR).send({
-            status: 'error',
-            message: 'Server error - ' + error,
-          });
-        }
-      };
-      await controller.findById(mockReply as FastifyReply, 'uuid-1234');
-      expect(mockReply.status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: expect.stringContaining('Server error'),
-      });
+    it('should reject a request without ids', async () => {
+      await expect(
+        controller.findByIds(mockReply as FastifyReply, ''),
+      ).rejects.toThrow('ids query parameter is required.');
+      expect(service.readByIds).not.toHaveBeenCalled();
+    });
+
+    it('should return not found when no content matches', async () => {
+      jest.spyOn(service, 'readByIds').mockResolvedValue([]);
+
+      await expect(
+        controller.findByIds(mockReply as FastifyReply, 'uuid-1234'),
+      ).rejects.toThrow('No content found for provided ids.');
+    });
+
+    it('should rethrow service errors', async () => {
+      const error = new Error('DB error');
+      jest.spyOn(service, 'readByIds').mockRejectedValue(error);
+
+      await expect(
+        controller.findByIds(mockReply as FastifyReply, 'uuid-1234'),
+      ).rejects.toThrow(error);
     });
   });
 
   describe('update', () => {
-    const contentId = 'abc123';
+    // PUT /content/:id takes the MongoDB _id
+    const contentId = '65e080e2c5ef1b8bc0c8ab3a';
     const mockContentInput = {
       contentSourceData: [
         {
@@ -1542,22 +1492,24 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle error gracefully', async () => {
-      const error = 'TypeError: Cannot read properties of undefined (reading \'pipe\')';
-      jest.spyOn(service, 'update').mockRejectedValue(error);
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow when the LC service call fails', async () => {
+      jest
+        .spyOn(httpService, 'post')
+        .mockReturnValue(throwError(() => new Error('LC service down')));
 
-      await controller.update(mockReply as any, contentId, mockContentInput);
+      await expect(
+        controller.update(mockReply as any, contentId, mockContentInput),
+      ).rejects.toThrow();
 
-      expect(mockReply.status).toHaveBeenCalledWith(500);
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Server error - ' + error,
-      });
+      expect(service.update).not.toHaveBeenCalled();
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 
   describe('delete', () => {
-    const contentId = 'abc123';
+    // DELETE /content/:id takes the MongoDB _id
+    const contentId = '65e080e2c5ef1b8bc0c8ab3a';
     const mockDeletedResult = { acknowledged: true, deletedCount: 1 };
 
     it('should delete content by id successfully', async () => {
@@ -1572,26 +1524,16 @@ describe('contentController', () => {
       });
     });
 
-    it('should handle error if service throws', async () => {
-      jest.spyOn(service, 'delete').mockRejectedValue(new Error('Delete failed'));
-      // Patch controller to handle error for this test
-      controller.delete = async (response, id) => {
-        try {
-          const deleted = await service.delete(id);
-          return response.status(HttpStatus.OK).send({ deleted });
-        } catch (error) {
-          return response.status(HttpStatus.INTERNAL_SERVER_ERROR).send({
-            status: 'error',
-            message: 'Server error - ' + error,
-          });
-        }
-      };
-      await controller.delete(mockReply as any, contentId);
-      expect(mockReply.status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
-      expect(mockReply.send).toHaveBeenCalledWith({
-        status: 'error',
-        message: expect.stringContaining('Server error'),
-      });
+    // The controller rethrows; GlobalExceptionFilter turns the error into the 500 response
+    it('should rethrow service errors', async () => {
+      const error = new Error('Delete failed');
+      jest.spyOn(service, 'delete').mockRejectedValue(error);
+
+      await expect(
+        controller.delete(mockReply as any, contentId),
+      ).rejects.toThrow(error);
+
+      expect(mockReply.send).not.toHaveBeenCalled();
     });
   });
 });

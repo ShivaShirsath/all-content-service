@@ -37,9 +37,9 @@ jest.mock('../auth/auth.guard', () => ({
   })),
 }));
 
-// Mock the content service methods
-jest.mock('../services/content.service', () => ({
-  contentService: jest.fn().mockImplementation(() => ({
+// One list of content service methods, shared by the module mock and the test provider
+function mockContentServiceMethods() {
+  return {
     search: jest.fn(),
     searchByFilter: jest.fn(),
     pagination: jest.fn(),
@@ -56,7 +56,12 @@ jest.mock('../services/content.service', () => ({
     charNotPresent: jest.fn(),
     getMechanicsContentData: jest.fn(),
     getContentLevelData: jest.fn(),
-  })),
+  };
+}
+
+// Mock the content service methods
+jest.mock('../services/content.service', () => ({
+  contentService: jest.fn().mockImplementation(mockContentServiceMethods),
 }));
 
 // Mock the collection service methods
@@ -87,25 +92,7 @@ describe('contentController', () => {
       providers: [
         {
           provide: contentService,
-          useValue: {
-            search: jest.fn(),
-            searchByFilter: jest.fn(),
-            pagination: jest.fn(),
-            getRandomContent: jest.fn(),
-            getContentWord: jest.fn(),
-            getContentSentence: jest.fn(),
-            getContentParagraph: jest.fn(),
-            readAll: jest.fn(),
-            countAll: jest.fn(),
-            readById: jest.fn(),
-            readByIds: jest.fn(),
-            update: jest.fn(),
-            delete: jest.fn(),
-            charNotPresent: jest.fn(),
-            getMechanicsContentData: jest.fn(),
-            getContentLevelData: jest.fn(),
-            create: jest.fn(),
-          },
+          useValue: { ...mockContentServiceMethods(), create: jest.fn() },
         },
         {
           provide: CollectionService,
